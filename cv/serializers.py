@@ -1,3 +1,4 @@
+
 from rest_framework import serializers
 from .models import CV
 
@@ -9,15 +10,24 @@ class CVSerializer(serializers.ModelSerializer):
             "id",
             "name",
             "email",
+            "phone",
+            "address",
+            "department",
+            "summary",
             "education",
             "skills",
+            "projects",
             "experience",
+            "languages",
             "file",
+            "generated_file",
             "uploaded_at",
         ]
 
         read_only_fields = [
             "id",
+            "file",
+            "generated_file",
             "uploaded_at",
         ]
 

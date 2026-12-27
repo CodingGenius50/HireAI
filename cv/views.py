@@ -1,5 +1,5 @@
 from io import BytesIO
-
+from xml.sax.saxutils import escape
 from django.http import HttpResponse
 from django.core.files.base import ContentFile
 
@@ -288,584 +288,189 @@ class CVJobMatchView(generics.RetrieveAPIView):
 # PROFESSIONAL CV PDF
 # =========================================================
 
-class CVGeneratePDFView(generics.RetrieveAPIView):
 
+
+
+
+class CVGeneratePDFView(generics.RetrieveAPIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, *args, **kwargs):
+        cv, _ = CV.objects.get_or_create(user=request.user)
 
-        cv, created = CV.objects.get_or_create(
-            user=request.user
-        )
-
-        # -------------------------------------------------
-        # REQUIRED FIELDS CHECK
-        # -------------------------------------------------
-
-        if not all([
-            cv.name,
-            cv.email,
-            cv.education,
-            cv.skills,
-            cv.experience
-        ]):
-
+        if not cv.name or not cv.email or not cv.education:
             return Response(
                 {
-                    "error":
-                    "Please complete all 5 required CV fields."
+                    "error": (
+                        "Please complete your name, email, "
+                        "and education before downloading your CV."
+                    )
                 },
-                status=400
+                status=400,
             )
-
-        # -------------------------------------------------
-        # PDF BUFFER
-        # -------------------------------------------------
 
         buffer = BytesIO()
 
         doc = SimpleDocTemplate(
-
             buffer,
-
             pagesize=A4,
-
             rightMargin=18 * mm,
             leftMargin=18 * mm,
             topMargin=15 * mm,
             bottomMargin=15 * mm,
         )
 
-        # -------------------------------------------------
-        # COLORS
-        # -------------------------------------------------
-
-        NAVY = colors.HexColor("#123B73")
-        BLUE = colors.HexColor("#2563EB")
-        LIGHT_BLUE = colors.HexColor("#EFF6FF")
-        DARK = colors.HexColor("#1F2937")
-        GRAY = colors.HexColor("#6B7280")
-        LIGHT_GRAY = colors.HexColor("#E5E7EB")
-
-        # -------------------------------------------------
-        # STYLES
-        # -------------------------------------------------
+        navy = colors.HexColor("#123B73")
+        blue = colors.HexColor("#2563EB")
+        dark = colors.HexColor("#1F2937")
+        gray = colors.HexColor("#6B7280")
+        light_gray = colors.HexColor("#E5E7EB")
 
         styles = getSampleStyleSheet()
 
         name_style = ParagraphStyle(
-            "CVName",
+            "UniversalCVName",
             parent=styles["Title"],
-
             fontName="Helvetica-Bold",
-
-            fontSize=24,
+            fontSize=23,
             leading=28,
-
             alignment=TA_CENTER,
-
-            textColor=NAVY,
-
-            spaceAfter=3,
+            textColor=navy,
+            spaceAfter=5,
         )
 
-        role_style = ParagraphStyle(
-            "CVRole",
+        subtitle_style = ParagraphStyle(
+            "UniversalCVSubtitle",
             parent=styles["Normal"],
-
-            fontName="Helvetica-Bold",
-
-            fontSize=11,
+            fontSize=10,
             leading=14,
-
             alignment=TA_CENTER,
-
-            textColor=BLUE,
-
+            textColor=blue,
             spaceAfter=5,
         )
 
         contact_style = ParagraphStyle(
-            "CVContact",
+            "UniversalCVContact",
             parent=styles["Normal"],
-
-            fontSize=8.8,
+            fontSize=8.5,
             leading=12,
-
             alignment=TA_CENTER,
-
-            textColor=GRAY,
-
+            textColor=gray,
             spaceAfter=12,
         )
 
         heading_style = ParagraphStyle(
-            "SectionHeading",
-
+            "UniversalCVHeading",
             parent=styles["Heading2"],
-
             fontName="Helvetica-Bold",
-
-            fontSize=11.5,
+            fontSize=11,
             leading=14,
-
-            textColor=NAVY,
-
-            spaceBefore=8,
+            textColor=navy,
+            spaceBefore=9,
             spaceAfter=5,
         )
 
         body_style = ParagraphStyle(
-            "CVBody",
-
+            "UniversalCVBody",
             parent=styles["BodyText"],
-
             fontName="Helvetica",
-
-            fontSize=9.3,
+            fontSize=9.5,
             leading=14,
-
-            textColor=DARK,
-
-            spaceAfter=4,
+            textColor=dark,
+            spaceAfter=5,
         )
 
-        small_style = ParagraphStyle(
-            "CVSmall",
+        story = [
+            Spacer(1, 2 * mm),
+            Paragraph(escape(cv.name.upper()), name_style),
+        ]
 
-            parent=styles["Normal"],
-
-            fontSize=8,
-
-            textColor=GRAY,
-
-            alignment=TA_CENTER,
-        )
-
-        # -------------------------------------------------
-        # STORY
-        # -------------------------------------------------
-
-        story = []
-
-        # -------------------------------------------------
-        # HEADER
-        # -------------------------------------------------
-
-        story.append(
-            Spacer(1, 2 * mm)
-        )
-
-        story.append(
-            Paragraph(
-                cv.name.upper(),
-                name_style
+        if cv.department and cv.department.strip():
+            story.append(
+                Paragraph(
+                    escape(cv.department.strip()),
+                    subtitle_style,
+                )
             )
+
+        contact_parts = [
+            cv.email,
+            cv.phone,
+            cv.address,
+        ]
+
+        contact_text = " | ".join(
+            escape(value.strip())
+            for value in contact_parts
+            if value and value.strip()
         )
 
-        story.append(
-            Paragraph(
-                "COMPUTER SCIENCE & ENGINEERING",
-                role_style
+        if contact_text:
+            story.append(
+                Paragraph(contact_text, contact_style)
             )
-        )
-
-        story.append(
-            Paragraph(
-                f"{cv.email} "
-                "&nbsp;&nbsp; | &nbsp;&nbsp;"
-                "Software Engineering "
-                "&nbsp; | &nbsp;"
-                "Backend Development "
-                "&nbsp; | &nbsp;"
-                "AI",
-                contact_style
-            )
-        )
-
-        # -------------------------------------------------
-        # HEADER LINE
-        # -------------------------------------------------
 
         header_line = Table(
             [[""]],
             colWidths=[174 * mm],
             rowHeights=[1.2 * mm],
         )
-
         header_line.setStyle(
             TableStyle([
-                (
-                    "BACKGROUND",
-                    (0, 0),
-                    (-1, -1),
-                    BLUE
-                ),
+                ("BACKGROUND", (0, 0), (-1, -1), blue),
             ])
         )
 
-        story.append(
-            header_line
-        )
+        story.extend([
+            header_line,
+            Spacer(1, 3 * mm),
+        ])
 
-        story.append(
-            Spacer(1, 2 * mm)
-        )
+        sections = [
+            ("PROFESSIONAL SUMMARY", cv.summary),
+            ("EDUCATION", cv.education),
+            ("SKILLS", cv.skills),
+            ("PROJECTS / ACADEMIC WORK", cv.projects),
+            ("EXPERIENCE / INTERNSHIP", cv.experience),
+            ("LANGUAGES", cv.languages),
+        ]
 
-        # -------------------------------------------------
-        # PROFESSIONAL SUMMARY
-        # -------------------------------------------------
+        for title, value in sections:
+            if not value or not value.strip():
+                continue
 
-        story.append(
-            Paragraph(
-                "PROFESSIONAL SUMMARY",
-                heading_style
+            story.append(
+                Paragraph(escape(title), heading_style)
             )
-        )
 
-        story.append(
-            Paragraph(
-                "Motivated Computer Science and Engineering "
-                "professional with a strong interest in software "
-                "development, backend engineering, database systems "
-                "and artificial intelligence. Passionate about "
-                "problem solving, learning modern technologies and "
-                "building practical software solutions.",
-                body_style
+            formatted_text = escape(value.strip()).replace(
+                "\n", "<br/>"
             )
-        )
 
-        # -------------------------------------------------
-        # EDUCATION
-        # -------------------------------------------------
-
-        story.append(
-            Paragraph(
-                "EDUCATION",
-                heading_style
+            story.append(
+                Paragraph(formatted_text, body_style)
             )
-        )
-
-        education_text = (
-            cv.education
-            .replace("&", "&amp;")
-            .replace("\n", "<br/>")
-        )
-
-        story.append(
-            Paragraph(
-                education_text,
-                body_style
-            )
-        )
-
-        # -------------------------------------------------
-        # TECHNICAL SKILLS
-        # -------------------------------------------------
-
-        story.append(
-            Paragraph(
-                "TECHNICAL SKILLS",
-                heading_style
-            )
-        )
-
-        skills_text = (
-            cv.skills
-            .replace("&", "&amp;")
-            .replace("\n", "<br/>")
-        )
-
-        story.append(
-            Paragraph(
-                skills_text,
-                body_style
-            )
-        )
-
-        # -------------------------------------------------
-        # EXPERIENCE
-        # -------------------------------------------------
-
-        story.append(
-            Paragraph(
-                "EXPERIENCE",
-                heading_style
-            )
-        )
-
-        experience_text = (
-            cv.experience
-            .replace("&", "&amp;")
-            .replace("\n", "<br/>")
-        )
-
-        story.append(
-            Paragraph(
-                experience_text,
-                body_style
-            )
-        )
-
-        # -------------------------------------------------
-        # PROJECTS
-        # -------------------------------------------------
-
-        story.append(
-            Paragraph(
-                "PROJECTS & PRACTICAL INTERESTS",
-                heading_style
-            )
-        )
-
-        projects_text = (
-            "<b>HireAI — Smart Recruitment & "
-            "Application Tracking System</b><br/>"
-            "AI-assisted recruitment platform with "
-            "CV generation, job applications, candidate "
-            "evaluation and interview workflow.<br/><br/>"
-
-            "<b>Backend & API Development</b><br/>"
-            "REST API development, authentication, "
-            "database integration and web application "
-            "development."
-        )
-
-        story.append(
-            Paragraph(
-                projects_text,
-                body_style
-            )
-        )
-
-        # -------------------------------------------------
-        # AREAS OF INTEREST BOX
-        # -------------------------------------------------
-
-        story.append(
-            Paragraph(
-                "AREAS OF INTEREST",
-                heading_style
-            )
-        )
-
-        interest_data = [[
-            Paragraph(
-                "Software Engineering",
-                body_style
-            ),
-            Paragraph(
-                "Backend Development",
-                body_style
-            ),
-            Paragraph(
-                "Artificial Intelligence",
-                body_style
-            ),
-        ], [
-            Paragraph(
-                "Machine Learning",
-                body_style
-            ),
-            Paragraph(
-                "Database Systems",
-                body_style
-            ),
-            Paragraph(
-                "Web Development",
-                body_style
-            ),
-        ]]
-
-        interest_table = Table(
-            interest_data,
-            colWidths=[
-                58 * mm,
-                58 * mm,
-                58 * mm,
-            ],
-            hAlign="CENTER",
-        )
-
-        interest_table.setStyle(
-            TableStyle([
-
-                (
-                    "BACKGROUND",
-                    (0, 0),
-                    (-1, -1),
-                    LIGHT_BLUE
-                ),
-
-                (
-                    "BOX",
-                    (0, 0),
-                    (-1, -1),
-                    0.7,
-                    LIGHT_GRAY
-                ),
-
-                (
-                    "INNERGRID",
-                    (0, 0),
-                    (-1, -1),
-                    0.4,
-                    LIGHT_GRAY
-                ),
-
-                (
-                    "VALIGN",
-                    (0, 0),
-                    (-1, -1),
-                    "MIDDLE"
-                ),
-
-                (
-                    "LEFTPADDING",
-                    (0, 0),
-                    (-1, -1),
-                    7
-                ),
-
-                (
-                    "RIGHTPADDING",
-                    (0, 0),
-                    (-1, -1),
-                    7
-                ),
-
-                (
-                    "TOPPADDING",
-                    (0, 0),
-                    (-1, -1),
-                    5
-                ),
-
-                (
-                    "BOTTOMPADDING",
-                    (0, 0),
-                    (-1, -1),
-                    5
-                ),
-            ])
-        )
-
-        story.append(
-            interest_table
-        )
-
-        # -------------------------------------------------
-        # CAREER OBJECTIVE
-        # -------------------------------------------------
-
-        story.append(
-            Paragraph(
-                "CAREER OBJECTIVE",
-                heading_style
-            )
-        )
-
-        story.append(
-            Paragraph(
-                "To build a successful career in the technology "
-                "sector by continuously improving technical and "
-                "professional skills while contributing to "
-                "innovative and impactful software solutions.",
-                body_style
-            )
-        )
-
-        # -------------------------------------------------
-        # REFERENCES
-        # -------------------------------------------------
-
-        story.append(
-            Paragraph(
-                "REFERENCES",
-                heading_style
-            )
-        )
-
-        story.append(
-            Paragraph(
-                "References available upon request.",
-                body_style
-            )
-        )
-
-        # -------------------------------------------------
-        # FOOTER
-        # -------------------------------------------------
-
-        story.append(
-            Spacer(1, 5 * mm)
-        )
-
-        footer_line = Table(
-            [[""]],
-            colWidths=[174 * mm],
-            rowHeights=[0.5 * mm],
-        )
-
-        footer_line.setStyle(
-            TableStyle([
-                (
-                    "BACKGROUND",
-                    (0, 0),
-                    (-1, -1),
-                    LIGHT_GRAY
-                ),
-            ])
-        )
-
-        story.append(
-            footer_line
-        )
-
-        story.append(
-            Spacer(1, 2 * mm)
-        )
-
-        story.append(
-            Paragraph(
-                "Computer Science & Engineering • Professional CV",
-                small_style
-            )
-        )
-
-        # -------------------------------------------------
-        # BUILD PDF
-        # -------------------------------------------------
 
         doc.build(story)
-
         pdf_data = buffer.getvalue()
-
         buffer.close()
 
-        # -------------------------------------------------
-        # SAVE PDF TO CV FILE
-        # -------------------------------------------------
-
         filename = (
-            f"{cv.name.replace(' ', '_')}_CV.pdf"
+            f"{cv.name.strip().replace(' ', '_')}_CV.pdf"
         )
 
-        cv.file.save(
+        # Save the generated PDF separately.
+        # Do not overwrite cv.file, which holds the uploaded CV.
+        cv.generated_file.save(
             filename,
             ContentFile(pdf_data),
-            save=True
+            save=True,
         )
-
-        # -------------------------------------------------
-        # DOWNLOAD RESPONSE
-        # -------------------------------------------------
 
         response = HttpResponse(
             pdf_data,
-            content_type="application/pdf"
+            content_type="application/pdf",
         )
-
         response["Content-Disposition"] = (
             f'attachment; filename="{filename}"'
         )
