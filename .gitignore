@@ -9,3 +9,4 @@ media/
 staticfiles/
 cvs/
 node_modules/
+generated_cvs/
